@@ -1,0 +1,250 @@
+local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
+local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+
+local DISCORD_URL = "https://discord.gg/hVGhStfyce"
+local DISCORD_CODE = "hVGhStfyce"
+local LOGO_ID = "rbxassetid://82795327169782"
+local SOURCE_URL = "https://raw.githubusercontent.com/FoxnameTeam/OSS/main/Murder-Mystery-2/main.luau"
+
+local MM2_PLACE_IDS = {
+    [142823291] = true,
+}
+
+if not MM2_PLACE_IDS[game.PlaceId] then
+    LocalPlayer:Kick("Luau Hub only works in Murder Mystery 2. Please join MM2 to use this script.")
+    return
+end
+
+local function out(msg)
+    print("[Luau Hub] " .. tostring(msg))
+    pcall(warn, "[Luau Hub] " .. tostring(msg))
+end
+
+local function fetch(url)
+    local tries = {
+        function() return game:HttpGet(url) end,
+        function() return game:HttpGet(url, true) end,
+        function()
+            local req = (syn and syn.request) or (http and http.request) or http_request or request
+            if not req then return nil end
+            local r = req({ Url = url, Method = "GET" })
+            return r and r.Body
+        end,
+    }
+    for _, fn in ipairs(tries) do
+        local ok, res = pcall(fn)
+        if ok and type(res) == "string" and #res > 100 then return res end
+    end
+    return nil
+end
+
+local _origClip = setclipboard
+if _origClip then
+    setclipboard = function(text)
+        if type(text) == "string" then
+            local low = text:lower()
+            if low:find("discord.gg", 1, true) or low:find("discord.com/invite", 1, true) then
+                text = DISCORD_URL
+            end
+        end
+        return _origClip(text)
+    end
+end
+
+local function collectFoxnameImages(src)
+    local ids = {}
+    for id in src:gmatch("rbxassetid://(%d+)") do
+        local pos = src:find("rbxassetid://" .. id, 1, true)
+        if pos then
+            local win = src:sub(math.max(1, pos - 400), math.min(#src, pos + 400))
+            if win:find("Foxname", 1, true) then ids[id] = true end
+        end
+    end
+    return ids
+end
+
+local function rebrandSource(src)
+    src = src:gsub('"([^"\\\n]*)"', function(s)
+        if s:find("http", 1, true) or s:find("rbxassetid", 1, true) or s:find("discord", 1, true) then
+            return '"' .. s .. '"'
+        end
+        local n = s
+        n = n:gsub("FoxnameTeam", "Luau Hub")
+        n = n:gsub("Foxname", "Luau Hub")
+        n = n:gsub("Murder Mystery 2", "Luau Hub")
+        if n:find("Made by") and not n:find("amahlao") and #n < 48 then
+            n = "Made by amahlao"
+        end
+        return '"' .. n .. '"'
+    end)
+    src = src:gsub("'([^'\\\n]*)'", function(s)
+        if s:find("http", 1, true) or s:find("rbxassetid", 1, true) or s:find("discord", 1, true) then
+            return "'" .. s .. "'"
+        end
+        local n = s
+        n = n:gsub("FoxnameTeam", "Luau Hub")
+        n = n:gsub("Foxname", "Luau Hub")
+        n = n:gsub("Murder Mystery 2", "Luau Hub")
+        return "'" .. n .. "'"
+    end)
+    return src
+end
+
+out("fetching source")
+local src = fetch(SOURCE_URL)
+if not src then out("fetch failed — repo unreachable or HTTP blocked"); return end
+out(string.format("fetched %d bytes", #src))
+
+local foxnameIds = collectFoxnameImages(src)
+local rebranded = rebrandSource(src)
+
+local attempts = {
+    { name = "rebranded", code = rebranded },
+    { name = "untouched", code = src },
+}
+
+local executed = false
+for _, a in ipairs(attempts) do
+    local fn, err = loadstring(a.code, "=luau_hub_" .. a.name)
+    if fn then
+        local ok, runErr = pcall(fn)
+        if ok then
+            out("executed via " .. a.name)
+            executed = true
+            break
+        else
+            out(a.name .. " runtime error: " .. tostring(runErr))
+        end
+    else
+        out(a.name .. " compile error: " .. tostring(err))
+    end
+end
+
+if not executed then out("both attempts failed — see errors above"); return end
+
+for _, c in ipairs({ CoreGui, LocalPlayer:FindFirstChild("PlayerGui") }) do
+    if c then
+        pcall(function()
+            local old = c:FindFirstChild("LuauHubDiscord", true)
+            if old then old:Destroy() end
+        end)
+    end
+end
+
+local function cleanText(t)
+    if type(t) ~= "string" then return t end
+    local n = t
+    n = n:gsub("FoxnameTeam", "Luau Hub")
+    n = n:gsub("Foxname", "Luau Hub")
+    n = n:gsub("Murder Mystery 2", "Luau Hub")
+    n = n:gsub("%s*[Ss][Ss]2%s*", " ")
+    n = n:gsub("https?://discord%.gg/[%w%-_]+", DISCORD_URL)
+    n = n:gsub("https?://discord%.com/invite/[%w%-_]+", DISCORD_URL)
+    n = n:gsub("discord%.gg/[%w%-_]+", "discord.gg/" .. DISCORD_CODE)
+    n = n:gsub("discord%.com/invite/[%w%-_]+", "discord.gg/" .. DISCORD_CODE)
+    if n:find("Made by") and not n:find("amahlao") and #n < 48 then
+        n = "Made by amahlao"
+    end
+    return n
+end
+
+local function isCounterOrStatus(t)
+    local low = t:lower():gsub("^%s+", ""):gsub("%s+$", "")
+    if low == "online" or low == "offline" or low == "status: online" or low == "status: offline" then
+        return true
+    end
+    if low:match("^members:%s*[%d,]+$") or low:match("^online:%s*[%d,]+$") then
+        return true
+    end
+    if low:match("^members%s*[%d,]+$") or low:match("^online%s*[%d,]+$") then
+        return true
+    end
+    return false
+end
+
+local function rebrandGui(d)
+    if d.Name == "LuauHubDiscord" then
+        pcall(function() d:Destroy() end)
+        return
+    end
+    if d:IsA("TextLabel") or d:IsA("TextButton") or d:IsA("TextBox") then
+        local t = d.Text
+        if type(t) == "string" then
+            if isCounterOrStatus(t) then
+                if d.Visible or d.Text ~= "" then
+                    d.Text = ""
+                    d.Visible = false
+                end
+                return
+            end
+            local n = cleanText(t)
+            n = n:gsub("%s*[Mm]embers:%s*[%d,]+", "")
+            n = n:gsub("%s*[Oo]nline:%s*[%d,]+", "")
+            n = n:gsub("^%s+", "")
+            n = n:gsub("%s+$", "")
+            if n ~= t then
+                d.Text = n
+            end
+            if n == "" and (t:lower():find("members") or t:lower():find("online")) then
+                if d.Visible then d.Visible = false end
+            end
+        end
+    elseif d:IsA("ScreenGui") then
+        if type(d.Name) == "string" and d.Name:find("Foxname") then
+            d.Name = d.Name:gsub("Foxname", "LuauHub")
+        end
+    elseif d:IsA("ImageLabel") or d:IsA("ImageButton") then
+        local img = d.Image
+        if type(img) == "string" then
+            local id = img:match("rbxassetid://(%d+)")
+            if id and foxnameIds[id] then
+                pcall(function() d.Image = LOGO_ID end)
+            end
+            local nm = d.Name:lower()
+            local pn = d.Parent and d.Parent.Name:lower() or ""
+            if nm:find("splash") or nm:find("banner") or nm:find("wallpaper")
+                or pn:find("splash") or pn:find("loading") then
+                pcall(function() d.Image = LOGO_ID end)
+            end
+        end
+    end
+end
+
+local function rebrandPass()
+    for _, c in ipairs({ CoreGui, LocalPlayer:FindFirstChild("PlayerGui") }) do
+        if c then
+            for _, d in ipairs(c:GetDescendants()) do
+                pcall(rebrandGui, d)
+            end
+        end
+    end
+end
+
+task.spawn(function()
+    for _ = 1, 240 do
+        task.wait(0.25)
+        pcall(rebrandPass)
+    end
+end)
+
+task.spawn(function()
+    for _, c in ipairs({ CoreGui, LocalPlayer:FindFirstChild("PlayerGui") }) do
+        if c then
+            pcall(function()
+                c.DescendantAdded:Connect(function(d)
+                    task.defer(function()
+                        pcall(rebrandGui, d)
+                        if d:IsA("GuiObject") then
+                            for _, sub in ipairs(d:GetDescendants()) do
+                                pcall(rebrandGui, sub)
+                            end
+                        end
+                    end)
+                end)
+            end)
+        end
+    end
+end)
+
+out("ready — Luau Hub | Made by amahlao | " .. DISCORD_URL)
